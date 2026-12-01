@@ -22,7 +22,8 @@
 body {
   background-color: #FDFBF7;
   color: #2A160B;
-  overflow-x: hidden;
+  overflow-x: clip;
+  font-family: var(--font-sans);
 }
 
 /* Glassmorphism Transparent Navbar */

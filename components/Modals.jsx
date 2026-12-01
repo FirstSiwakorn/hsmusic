@@ -14,6 +14,7 @@ import {
   Ticket,
 } from "lucide-react";
 import { OPERATING_HOURS } from "@/lib/constants";
+import { uploadFileToFirebaseStorage } from "@/lib/firebaseStorage";
 import {
   extractYouTubeId,
   formatHoursList,
@@ -260,6 +261,8 @@ export function PaymentModal({
   onConfirm,
 }) {
   const [submitting, setSubmitting] = useState(false);
+  const [slipFile, setSlipFile] = useState(null);
+  const [slipPreview, setSlipPreview] = useState("");
 
   if (!open || !summary) return null;
 
@@ -267,10 +270,23 @@ export function PaymentModal({
     ? `Private Space Zone (${summary.privatePkg.title} • ${summary.privateTier.label})`
     : summary.room?.name;
 
+  const handleSlipSelect = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setSlipFile(file);
+    const reader = new FileReader();
+    reader.onload = (ev) => setSlipPreview(String(ev.target?.result || ""));
+    reader.readAsDataURL(file);
+  };
+
   const handleConfirm = async () => {
     setSubmitting(true);
     try {
-      await onConfirm();
+      let slipUrl = "";
+      if (slipFile) {
+        slipUrl = await uploadFileToFirebaseStorage(slipFile, "slips");
+      }
+      await onConfirm(slipUrl);
     } finally {
       setSubmitting(false);
     }
@@ -304,7 +320,7 @@ export function PaymentModal({
           </div>
         </div>
 
-        <div className="bg-cream-100 rounded-xl p-3.5 text-xs text-brown-700 space-y-1 mb-5">
+        <div className="bg-cream-100 rounded-xl p-3.5 text-xs text-brown-700 space-y-1 mb-4">
           <div>
             <strong>โซน/ห้อง:</strong> {spaceLabel}
           </div>
@@ -317,6 +333,25 @@ export function PaymentModal({
           <div>
             <strong>ผู้จอง:</strong> {draft.bandName} ({draft.phone})
           </div>
+        </div>
+
+        <div className="mb-5 p-3.5 rounded-xl bg-white border border-cream-200 space-y-2">
+          <label className="block text-xs font-semibold text-brown-800">
+            แนบสลิปโอนเงิน (ไม่บังคับ — อัปโหลดเข้า Firebase Storage)
+          </label>
+          <input
+            type="file"
+            accept="image/*"
+            onChange={handleSlipSelect}
+            className="text-xs text-brown-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-brown-700 file:text-cream-50 hover:file:bg-brown-800"
+          />
+          {slipPreview && (
+            <img
+              src={slipPreview}
+              alt="สลิปโอนเงิน"
+              className="w-full h-32 object-contain rounded-xl bg-cream-50 border border-cream-200"
+            />
+          )}
         </div>
 
         <div className="flex gap-3">
@@ -413,6 +448,18 @@ export function ETicketModal({
             {booking.note && (
               <div className="pt-2 border-t border-cream-200 text-xs text-brown-600">
                 <strong>หมายเหตุ:</strong> {booking.note}
+              </div>
+            )}
+            {booking.slipUrl && (
+              <div className="pt-2 border-t border-cream-200">
+                <div className="text-xs font-semibold text-brown-700 mb-1.5">
+                  หลักฐานการโอนเงิน
+                </div>
+                <img
+                  src={booking.slipUrl}
+                  alt="สลิปโอนเงิน"
+                  className="w-full max-h-40 object-contain rounded-xl bg-cream-50 border border-cream-200"
+                />
               </div>
             )}
           </div>
@@ -549,14 +596,18 @@ export function NewsEditorModal({ open, todayStr, item, onClose, onSave }) {
     pinned: Boolean(item?.pinned),
   }));
 
-  const handleFileUpload = (e) => {
+  const [uploading, setUploading] = useState(false);
+
+  const handleFileUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      setForm((prev) => ({ ...prev, imageUrl: ev.target.result || "" }));
-    };
-    reader.readAsDataURL(file);
+    setUploading(true);
+    try {
+      const url = await uploadFileToFirebaseStorage(file, "news");
+      setForm((prev) => ({ ...prev, imageUrl: url }));
+    } finally {
+      setUploading(false);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -666,9 +717,15 @@ export function NewsEditorModal({ open, todayStr, item, onClose, onSave }) {
           <input
             type="file"
             accept="image/*"
+            disabled={uploading}
             onChange={handleFileUpload}
             className="text-xs text-brown-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-brown-700 file:text-cream-50 hover:file:bg-brown-800"
           />
+          {uploading && (
+            <div className="text-[11px] text-amber-700 font-semibold">
+              กำลังอัปโหลดรูปภาพ...
+            </div>
+          )}
           {form.imageUrl && (
             <img
               src={form.imageUrl}

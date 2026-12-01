@@ -1,0 +1,23 @@
+{
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  },
+  "auth": {
+    "providers": {
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "HSmusic studio",
+        "supportEmail": "first.siwakon@gmail.com",
+        "authorizedRedirectUris": [
+          "https://hsmusic-1f9ef.firebaseapp.com/__/auth/handler",
+          "https://taupe-melomakarona-93a107.netlify.app",
+          "https://taupe-melomakarona-93a107.netlify.app/__/auth/handler",
+          "http://localhost:3000"
+        ]
+      }
+    }
+  }
+}

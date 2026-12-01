@@ -55,6 +55,7 @@ export async function POST(request) {
       phone,
       note = "",
       promoCode = "",
+      slipUrl = "",
     } = body || {};
 
     if (!date || !Array.isArray(selectedHours) || selectedHours.length === 0) {
@@ -212,8 +213,8 @@ export async function POST(request) {
       `INSERT INTO bookings (
         id, user_id, user_name, band_name, phone, room_id, room_display_name,
         date, hours, hours_json, addons_json, subtotal, discount, promo_code,
-        total, status, note, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        total, status, note, slip_url, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       newId,
       user.id,
@@ -232,6 +233,7 @@ export async function POST(request) {
       total,
       "pending",
       finalNote,
+      String(slipUrl || ""),
       createdAt
     );
 
@@ -260,6 +262,7 @@ export async function POST(request) {
           total,
           status: "pending",
           note: finalNote,
+          slipUrl: String(slipUrl || ""),
           createdAt,
         },
       },

@@ -3,6 +3,28 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, Info, Music } from "lucide-react";
 import { DEFAULT_CONTACT_LINKS } from "@/lib/constants";
+import { isFirebaseConfigured } from "@/lib/firebase";
+import {
+  loginWithEmailFirebase,
+  loginWithGoogleFirebase,
+  logoutFirebase,
+  subscribeFirebaseAuth,
+} from "@/lib/firebaseAuth";
+import {
+  createFirestoreBooking,
+  createFirestorePromo,
+  createFirestoreWalkIn,
+  deleteFirestoreNews,
+  loadFirestoreBootstrap,
+  saveFirestoreNews,
+  saveFirestoreRoomDetails,
+  saveFirestoreSiteSettings,
+  toggleFirestoreNewsField,
+  toggleFirestorePromo,
+  toggleFirestoreRoomStatus,
+  updateFirestoreBookingStatus,
+  updateFirestorePrivateTierPrice,
+} from "@/lib/firebaseDb";
 import AdminDashboard from "./AdminDashboard";
 import BookingView from "./BookingView";
 import Footer from "./Footer";
@@ -97,7 +119,9 @@ export default function StudioApp() {
   const applyBootstrapData = useCallback((data) => {
     if (data.today) {
       setTodayStr(data.today);
-      setBookingDraft((prev) => (prev.date ? prev : { ...prev, date: data.today }));
+      setBookingDraft((prev) =>
+        prev.date ? prev : { ...prev, date: data.today }
+      );
     }
     setCurrentUser(data.currentUser || null);
     setSiteSettings(data.siteSettings);
@@ -111,16 +135,49 @@ export default function StudioApp() {
     setUsers(data.users || []);
   }, []);
 
-  const refreshData = useCallback(async () => {
-    const res = await fetch("/api/bootstrap", { cache: "no-store" });
-    if (!res.ok) throw new Error("โหลดข้อมูลไม่สำเร็จ");
-    const data = await res.json();
-    applyBootstrapData(data);
-    return data;
-  }, [applyBootstrapData]);
+  const refreshData = useCallback(
+    async (userOverride) => {
+      if (isFirebaseConfigured) {
+        const targetUser =
+          userOverride !== undefined ? userOverride : currentUser;
+        const data = await loadFirestoreBootstrap(targetUser);
+        applyBootstrapData(data);
+        return data;
+      }
+      const res = await fetch("/api/bootstrap", { cache: "no-store" });
+      if (!res.ok) throw new Error("โหลดข้อมูลไม่สำเร็จ");
+      const data = await res.json();
+      applyBootstrapData(data);
+      return data;
+    },
+    [applyBootstrapData, currentUser]
+  );
 
   useEffect(() => {
     let active = true;
+
+    if (isFirebaseConfigured) {
+      const unsubscribe = subscribeFirebaseAuth(async (fbUser) => {
+        try {
+          const data = await loadFirestoreBootstrap(fbUser);
+          if (active) applyBootstrapData(data);
+        } catch (err) {
+          if (active) {
+            showToast(
+              err?.message || "เชื่อมต่อ Firebase Firestore ไม่สำเร็จ",
+              "error"
+            );
+          }
+        } finally {
+          if (active) setLoading(false);
+        }
+      });
+      return () => {
+        active = false;
+        unsubscribe();
+      };
+    }
+
     fetch("/api/bootstrap", { cache: "no-store" })
       .then((res) => {
         if (!res.ok) throw new Error("โหลดข้อมูลไม่สำเร็จ");
@@ -198,9 +255,36 @@ export default function StudioApp() {
   const handleOpenAdminQuickAccess = () => {
     if (currentUser?.role === "admin") {
       navigate("admin");
+    } else if (isFirebaseConfigured) {
+      setCurrentView("login");
+      showToast("กรุณาเข้าสู่ระบบด้วยบัญชี Admin ของ Firebase", "info");
     } else {
       setGoogleChooserOpen(true);
       showToast("กรุณาเลือกบัญชี Admin เพื่อเข้าสู่หน้า Admin Dashboard", "info");
+    }
+  };
+
+  const handleGoogleLoginDirect = async () => {
+    try {
+      const user = await loginWithGoogleFirebase();
+      await refreshData(user);
+      if (user?.role === "admin") {
+        showToast(
+          "เข้าสู่ระบบด้วย Google (สิทธิ์ผู้ดูแลระบบ Admin) สำเร็จ",
+          "success"
+        );
+        setCurrentView("admin");
+      } else {
+        setBookingDraft((prev) => ({
+          ...prev,
+          bandName: prev.bandName || user?.name || "",
+          phone: prev.phone || user?.phone || "",
+        }));
+        showToast("เข้าสู่ระบบด้วย Google สำเร็จ ยินดีต้อนรับครับ!", "success");
+        setCurrentView("booking");
+      }
+    } catch (err) {
+      showToast(err?.message || "เข้าสู่ระบบด้วย Google ไม่สำเร็จ", "error");
     }
   };
 
@@ -235,8 +319,21 @@ export default function StudioApp() {
     }
   };
 
-  const handleEmailLogin = async ({ name, email }) => {
+  const handleEmailLogin = async ({ name, email, password, isRegister }) => {
     try {
+      if (isFirebaseConfigured) {
+        const user = await loginWithEmailFirebase({
+          name,
+          email,
+          password,
+          isRegister,
+        });
+        await refreshData(user);
+        showToast(`ยินดีต้อนรับ ${user.name}`, "success");
+        setCurrentView(user.role === "admin" ? "admin" : "home");
+        return;
+      }
+
       const res = await fetch("/api/auth", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -253,8 +350,13 @@ export default function StudioApp() {
   };
 
   const handleLogout = async () => {
-    await fetch("/api/auth", { method: "DELETE" });
-    await refreshData();
+    if (isFirebaseConfigured) {
+      await logoutFirebase();
+      await refreshData(null);
+    } else {
+      await fetch("/api/auth", { method: "DELETE" });
+      await refreshData();
+    }
     showToast("ออกจากระบบเรียบร้อยแล้ว", "info");
     setCurrentView("home");
   };
@@ -281,12 +383,11 @@ export default function StudioApp() {
     setPaymentSummary(summary);
   };
 
-  const handleConfirmBookingPayment = async () => {
+  const handleConfirmBookingPayment = async (slipUrl = "") => {
     try {
-      const res = await fetch("/api/bookings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      let createdBooking;
+      if (isFirebaseConfigured) {
+        createdBooking = await createFirestoreBooking(currentUser, {
           bookingCategory: bookingDraft.bookingCategory,
           roomId: bookingDraft.roomId,
           privateTypeId: bookingDraft.privateTypeId,
@@ -298,10 +399,31 @@ export default function StudioApp() {
           phone: bookingDraft.phone,
           note: bookingDraft.note,
           promoCode: bookingDraft.appliedPromo?.code || "",
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
+          slipUrl,
+        });
+      } else {
+        const res = await fetch("/api/bookings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            bookingCategory: bookingDraft.bookingCategory,
+            roomId: bookingDraft.roomId,
+            privateTypeId: bookingDraft.privateTypeId,
+            privateTierId: bookingDraft.privateTierId,
+            date: bookingDraft.date,
+            selectedHours: bookingDraft.selectedHours,
+            addons: bookingDraft.addons,
+            bandName: bookingDraft.bandName,
+            phone: bookingDraft.phone,
+            note: bookingDraft.note,
+            promoCode: bookingDraft.appliedPromo?.code || "",
+            slipUrl,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        createdBooking = data.booking;
+      }
 
       setPaymentSummary(null);
       setBookingDraft((prev) => ({
@@ -313,9 +435,9 @@ export default function StudioApp() {
         promoInput: "",
       }));
       await refreshData();
-      showToast(`สร้างรายการจอง ${data.booking.id} สำเร็จ!`, "success");
+      showToast(`สร้างรายการจอง ${createdBooking.id} สำเร็จ!`, "success");
       setCurrentView("my-bookings");
-      setTicketBooking(data.booking);
+      setTicketBooking(createdBooking);
     } catch (err) {
       showToast(err.message || "ไม่สามารถบันทึกการจองได้", "error");
     }
@@ -323,13 +445,17 @@ export default function StudioApp() {
 
   const handleCancelMyBooking = async (bookingId) => {
     try {
-      const res = await fetch(`/api/bookings/${bookingId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "cancelled" }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
+      if (isFirebaseConfigured) {
+        await updateFirestoreBookingStatus(bookingId, "cancelled");
+      } else {
+        const res = await fetch(`/api/bookings/${bookingId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "cancelled" }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+      }
       await refreshData();
       showToast(`ยกเลิกรายการจอง ${bookingId} เรียบร้อยแล้ว`, "info");
     } catch (err) {
@@ -339,13 +465,17 @@ export default function StudioApp() {
 
   const handleUpdateBookingStatus = async (bookingId, status) => {
     try {
-      const res = await fetch(`/api/bookings/${bookingId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
+      if (isFirebaseConfigured) {
+        await updateFirestoreBookingStatus(bookingId, status);
+      } else {
+        const res = await fetch(`/api/bookings/${bookingId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+      }
       await refreshData();
       showToast(`อัปเดตสถานะการจอง ${bookingId} เรียบร้อยแล้ว`, "success");
     } catch (err) {
@@ -355,16 +485,22 @@ export default function StudioApp() {
 
   const handleWalkInSubmit = async (form) => {
     try {
-      const res = await fetch("/api/bookings/walk-in", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
+      let id;
+      if (isFirebaseConfigured) {
+        id = await createFirestoreWalkIn(form);
+      } else {
+        const res = await fetch("/api/bookings/walk-in", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(form),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        id = data.id;
+      }
       setWalkInOpen(false);
       await refreshData();
-      showToast(`เพิ่มคิว Walk-in (${data.id}) สำเร็จ`, "success");
+      showToast(`เพิ่มคิว Walk-in (${id}) สำเร็จ`, "success");
     } catch (err) {
       showToast(err.message || "ไม่สามารถเพิ่มคิว Walk-in ได้", "error");
     }
@@ -372,17 +508,24 @@ export default function StudioApp() {
 
   const handleToggleRoomStatus = async (roomId) => {
     try {
-      const res = await fetch(`/api/rooms/${roomId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ toggleStatus: true }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
+      let nextStatus;
+      if (isFirebaseConfigured) {
+        const target = rooms.find((r) => r.id === roomId);
+        nextStatus = await toggleFirestoreRoomStatus(roomId, target?.status);
+      } else {
+        const res = await fetch(`/api/rooms/${roomId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ toggleStatus: true }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        nextStatus = data.status;
+      }
       await refreshData();
       showToast(
         `เปลี่ยนสถานะห้องเป็น ${
-          data.status === "open" ? "เปิดใช้งาน" : "ปิดปรับปรุง"
+          nextStatus === "open" ? "เปิดใช้งาน" : "ปิดปรับปรุง"
         }`,
         "info"
       );
@@ -393,13 +536,17 @@ export default function StudioApp() {
 
   const handleSaveRoomDetails = async (roomId, roomData) => {
     try {
-      const res = await fetch(`/api/rooms/${roomId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(roomData),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
+      if (isFirebaseConfigured) {
+        await saveFirestoreRoomDetails(roomId, roomData);
+      } else {
+        const res = await fetch(`/api/rooms/${roomId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(roomData),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+      }
       await refreshData();
       showToast(`บันทึกข้อมูลห้อง ${roomData.name} เรียบร้อยแล้ว`, "success");
     } catch (err) {
@@ -409,13 +556,21 @@ export default function StudioApp() {
 
   const handleUpdatePrivateTierPrice = async (tierId, price) => {
     try {
-      const res = await fetch(`/api/private-space/tiers/${tierId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ price }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
+      if (isFirebaseConfigured) {
+        await updateFirestorePrivateTierPrice(
+          privateSpacePackages,
+          tierId,
+          price
+        );
+      } else {
+        const res = await fetch(`/api/private-space/tiers/${tierId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ price }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+      }
       await refreshData();
       showToast("อัปเดตราคา Private Space เรียบร้อยแล้ว", "success");
     } catch (err) {
@@ -425,13 +580,17 @@ export default function StudioApp() {
 
   const handleSaveSiteSettings = async (settingsForm) => {
     try {
-      const res = await fetch("/api/settings", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(settingsForm),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
+      if (isFirebaseConfigured) {
+        await saveFirestoreSiteSettings(settingsForm);
+      } else {
+        const res = await fetch("/api/settings", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(settingsForm),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+      }
       await refreshData();
       showToast("บันทึกข้อมูลเว็บไซต์เรียบร้อยแล้ว!", "success");
     } catch (err) {
@@ -441,13 +600,17 @@ export default function StudioApp() {
 
   const handleSaveNews = async (form, editId) => {
     try {
-      const res = await fetch(editId ? `/api/news/${editId}` : "/api/news", {
-        method: editId ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
+      if (isFirebaseConfigured) {
+        await saveFirestoreNews(form, editId);
+      } else {
+        const res = await fetch(editId ? `/api/news/${editId}` : "/api/news", {
+          method: editId ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(form),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+      }
       setNewsEditorState({ open: false, item: null });
       await refreshData();
       showToast(
@@ -460,43 +623,66 @@ export default function StudioApp() {
   };
 
   const handleToggleNewsPin = async (id) => {
-    await fetch(`/api/news/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ togglePin: true }),
-    });
+    if (isFirebaseConfigured) {
+      const target = news.find((n) => n.id === id);
+      await toggleFirestoreNewsField(id, "pinned", target?.pinned);
+    } else {
+      await fetch(`/api/news/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ togglePin: true }),
+      });
+    }
     await refreshData();
   };
 
   const handleToggleNewsActive = async (id) => {
-    await fetch(`/api/news/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ toggleActive: true }),
-    });
+    if (isFirebaseConfigured) {
+      const target = news.find((n) => n.id === id);
+      await toggleFirestoreNewsField(id, "active", target?.active);
+    } else {
+      await fetch(`/api/news/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ toggleActive: true }),
+      });
+    }
     await refreshData();
   };
 
   const handleDeleteNews = async (id) => {
-    await fetch(`/api/news/${id}`, { method: "DELETE" });
+    if (isFirebaseConfigured) {
+      await deleteFirestoreNews(id);
+    } else {
+      await fetch(`/api/news/${id}`, { method: "DELETE" });
+    }
     await refreshData();
     showToast("ลบข่าวสารเรียบร้อยแล้ว", "info");
   };
 
   const handleTogglePromo = async (code) => {
-    await fetch(`/api/promos/${code}`, { method: "PATCH" });
+    if (isFirebaseConfigured) {
+      const target = promoCodes.find((p) => p.code === code);
+      await toggleFirestorePromo(code, target?.active);
+    } else {
+      await fetch(`/api/promos/${code}`, { method: "PATCH" });
+    }
     await refreshData();
   };
 
   const handleAddPromo = async (promo) => {
     try {
-      const res = await fetch("/api/promos", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(promo),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
+      if (isFirebaseConfigured) {
+        await createFirestorePromo(promo);
+      } else {
+        const res = await fetch("/api/promos", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(promo),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+      }
       await refreshData();
       showToast(`สร้างโค้ด ${promo.code} เรียบร้อยแล้ว`, "success");
       return true;
@@ -507,6 +693,15 @@ export default function StudioApp() {
   };
 
   const handleExecuteSql = async (query) => {
+    if (isFirebaseConfigured) {
+      setSqlState({
+        query,
+        result: null,
+        error:
+          "ขณะนี้ระบบกำลังเชื่อมต่อ Cloud Firestore (NoSQL) หากต้องการดูข้อมูล Firestore สามารถดูได้ในแท็บภาพรวม รายการจอง และจัดการห้อง",
+      });
+      return;
+    }
     try {
       const res = await fetch("/api/admin/sql", {
         method: "POST",
@@ -528,6 +723,23 @@ export default function StudioApp() {
   };
 
   const handleOpenSqlDump = async () => {
+    if (isFirebaseConfigured) {
+      const jsonExport = JSON.stringify(
+        {
+          siteSettings,
+          rooms,
+          privateSpacePackages,
+          promoCodes,
+          news,
+          bookings,
+          users,
+        },
+        null,
+        2
+      );
+      setSqlDumpText(jsonExport);
+      return;
+    }
     try {
       const res = await fetch("/api/admin/sql");
       const data = await res.json();
@@ -553,7 +765,9 @@ export default function StudioApp() {
         <div className="w-12 h-12 rounded-full bg-brown-800 text-cream-50 flex items-center justify-center animate-pulse">
           <Music className="w-6 h-6" />
         </div>
-        <div className="text-sm font-semibold">กำลังเชื่อมต่อฐานข้อมูล HSmusic studio...</div>
+        <div className="text-sm font-semibold">
+          กำลังเชื่อมต่อฐานข้อมูล HSmusic studio...
+        </div>
       </div>
     );
   }
@@ -634,6 +848,8 @@ export default function StudioApp() {
       {currentView === "login" && (
         <LoginView
           siteSettings={siteSettings}
+          isFirebaseMode={isFirebaseConfigured}
+          onGoogleLoginDirect={handleGoogleLoginDirect}
           onOpenGoogleChooser={() => setGoogleChooserOpen(true)}
           onEmailLogin={handleEmailLogin}
         />

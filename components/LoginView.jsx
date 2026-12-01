@@ -1,24 +1,41 @@
 "use client";
 
 import { useState } from "react";
-import { Music } from "lucide-react";
+import { Flame, Music } from "lucide-react";
 
 export default function LoginView({
   siteSettings,
+  isFirebaseMode,
+  onGoogleLoginDirect,
   onOpenGoogleChooser,
   onEmailLogin,
 }) {
+  const [isRegister, setIsRegister] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSubmitting(true);
     try {
-      await onEmailLogin({ name, email });
+      await onEmailLogin({ name, email, password, isRegister });
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleGoogleClick = async () => {
+    if (isFirebaseMode) {
+      setSubmitting(true);
+      try {
+        await onGoogleLoginDirect();
+      } finally {
+        setSubmitting(false);
+      }
+    } else {
+      onOpenGoogleChooser();
     }
   };
 
@@ -30,17 +47,25 @@ export default function LoginView({
             <Music className="w-7 h-7" />
           </div>
           <h1 className="text-2xl font-bold text-brown-900">
-            เข้าสู่ระบบ {siteSettings.studioName}
+            {isRegister ? "สมัครสมาชิก" : "เข้าสู่ระบบ"}{" "}
+            {siteSettings.studioName}
           </h1>
           <p className="text-xs text-brown-500 mt-1">
             จองห้องซ้อมดนตรีและ Private Space Zone ได้อย่างรวดเร็ว
           </p>
+          {isFirebaseMode && (
+            <div className="inline-flex items-center gap-1.5 mt-2.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold">
+              <Flame className="w-3.5 h-3.5 text-amber-600" />
+              เชื่อมต่อ Firebase Authentication แล้ว
+            </div>
+          )}
         </div>
 
         <button
           type="button"
-          onClick={onOpenGoogleChooser}
-          className="w-full py-3 px-4 rounded-full bg-white border-2 border-cream-300 hover:border-brown-500 hover:bg-cream-50 text-brown-900 font-semibold text-sm flex items-center justify-center gap-3 shadow-sm transition"
+          disabled={submitting}
+          onClick={handleGoogleClick}
+          className="w-full py-3 px-4 rounded-full bg-white border-2 border-cream-300 hover:border-brown-500 hover:bg-cream-50 disabled:opacity-60 text-brown-900 font-semibold text-sm flex items-center justify-center gap-3 shadow-sm transition"
         >
           <svg className="w-5 h-5" viewBox="0 0 24 24">
             <path
@@ -68,23 +93,25 @@ export default function LoginView({
             <div className="w-full border-t border-cream-200" />
           </div>
           <span className="relative bg-white px-3 text-xs text-brown-400">
-            หรือเข้าสู่ระบบด้วยอีเมล
+            หรือ{isRegister ? "สมัครด้วยอีเมล" : "เข้าสู่ระบบด้วยอีเมล"}
           </span>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
-          <div>
-            <label className="block text-xs font-semibold text-brown-700 mb-1">
-              ชื่อผู้ใช้งาน / ชื่อวง
-            </label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="เช่น นภัทร"
-              className="w-full px-4 py-2.5 rounded-xl border border-cream-300 bg-cream-50/50 text-sm focus:outline-none focus:border-brown-600"
-            />
-          </div>
+          {(isRegister || !isFirebaseMode) && (
+            <div>
+              <label className="block text-xs font-semibold text-brown-700 mb-1">
+                ชื่อผู้ใช้งาน / ชื่อวง
+              </label>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="เช่น นภัทร"
+                className="w-full px-4 py-2.5 rounded-xl border border-cream-300 bg-cream-50/50 text-sm focus:outline-none focus:border-brown-600"
+              />
+            </div>
+          )}
           <div>
             <label className="block text-xs font-semibold text-brown-700 mb-1">
               อีเมล *
@@ -94,17 +121,25 @@ export default function LoginView({
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com (ใส่ admin@... เพื่อเข้า Admin)"
+              placeholder={
+                isFirebaseMode
+                  ? "you@example.com"
+                  : "you@example.com (ใส่ admin@... เพื่อเข้า Admin)"
+              }
               className="w-full px-4 py-2.5 rounded-xl border border-cream-300 bg-cream-50/50 text-sm focus:outline-none focus:border-brown-600"
             />
           </div>
           <div>
             <label className="block text-xs font-semibold text-brown-700 mb-1">
-              รหัสผ่าน
+              รหัสผ่าน {isFirebaseMode ? "*" : ""}
             </label>
             <input
               type="password"
-              defaultValue="••••••••"
+              required={isFirebaseMode}
+              minLength={isFirebaseMode ? 6 : undefined}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="อย่างน้อย 6 ตัวอักษร"
               className="w-full px-4 py-2.5 rounded-xl border border-cream-300 bg-cream-50/50 text-sm focus:outline-none focus:border-brown-600"
             />
           </div>
@@ -113,15 +148,34 @@ export default function LoginView({
             disabled={submitting}
             className="w-full py-3 rounded-full bg-brown-700 hover:bg-brown-800 disabled:opacity-60 text-cream-50 font-semibold text-sm shadow-warm transition"
           >
-            {submitting ? "กำลังเข้าสู่ระบบ..." : "เข้าสู่ระบบ"}
+            {submitting
+              ? "กำลังดำเนินการ..."
+              : isRegister
+              ? "สมัครสมาชิก"
+              : "เข้าสู่ระบบ"}
           </button>
         </form>
 
-        <div className="mt-5 p-3 rounded-2xl bg-cream-100 text-[11px] text-brown-600 text-center">
-          กดปุ่ม <strong>Continue with Google</strong> ด้านบน
-          เพื่อทดสอบสลับเข้าใช้งานได้ทันทีทั้งบทบาท <strong>ลูกค้า</strong> และ{" "}
-          <strong>Admin</strong>
-        </div>
+        {isFirebaseMode ? (
+          <div className="mt-4 text-center">
+            <button
+              type="button"
+              onClick={() => setIsRegister((v) => !v)}
+              className="text-xs font-semibold text-brown-700 hover:text-brown-900 underline"
+            >
+              {isRegister
+                ? "มีบัญชีอยู่แล้ว? เข้าสู่ระบบ"
+                : "ยังไม่มีบัญชี? สมัครสมาชิกใหม่"}
+            </button>
+          </div>
+        ) : (
+          <div className="mt-5 p-3 rounded-2xl bg-cream-100 text-[11px] text-brown-600 text-center">
+            ตอนนี้ทำงานในโหมดฐานข้อมูลจำลอง SQLite (รอใส่ค่า{" "}
+            <code className="font-mono bg-white px-1 rounded">.env.local</code>{" "}
+            สำหรับ Firebase จริง) — กด <strong>Continue with Google</strong>{" "}
+            เพื่อทดสอบได้ทันที
+          </div>
+        )}
       </div>
     </main>
   );
