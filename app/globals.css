@@ -1,26 +1,121 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+  --font-sans: var(--font-noto-thai), var(--font-inter), sans-serif;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-cream-50: #FDFBF7;
+  --color-cream-100: #F7F1E5;
+  --color-cream-200: #EDE0CC;
+  --color-cream-300: #DEC8A8;
+
+  --color-brown-400: #A67C52;
+  --color-brown-500: #8C5E3C;
+  --color-brown-600: #73462B;
+  --color-brown-700: #59331D;
+  --color-brown-800: #3E2212;
+  --color-brown-900: #2A160B;
+
+  --shadow-warm: 0 10px 25px -5px rgba(62, 34, 18, 0.08), 0 8px 10px -6px rgba(62, 34, 18, 0.05);
+  --shadow-warm-lg: 0 20px 35px -10px rgba(62, 34, 18, 0.14), 0 10px 15px -5px rgba(62, 34, 18, 0.08);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: #FDFBF7;
+  color: #2A160B;
+  overflow-x: hidden;
+}
+
+/* Glassmorphism Transparent Navbar */
+.glass-nav {
+  background: rgba(253, 251, 247, 0.42);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 8px 28px rgba(62, 34, 18, 0.06);
+}
+
+/* Water-droplet translucent buttons */
+.droplet-btn {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0.25));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    inset 0 2px 4px rgba(255, 255, 255, 0.85),
+    inset 0 -2px 4px rgba(115, 70, 43, 0.08),
+    0 4px 12px rgba(62, 34, 18, 0.08);
+  transition: all 0.22s ease;
+}
+.droplet-btn:hover {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.45));
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 2px 6px rgba(255, 255, 255, 0.95),
+    0 6px 16px rgba(62, 34, 18, 0.12);
+}
+
+.droplet-btn-active {
+  background: linear-gradient(145deg, rgba(115, 70, 43, 0.82), rgba(62, 34, 18, 0.92));
+  color: #FDFBF7 !important;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  box-shadow:
+    inset 0 2px 5px rgba(255, 255, 255, 0.38),
+    inset 0 -2px 5px rgba(0, 0, 0, 0.25),
+    0 6px 16px rgba(62, 34, 18, 0.22);
+}
+
+.droplet-btn-dark {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.08));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow:
+    inset 0 1px 3px rgba(255, 255, 255, 0.4),
+    0 4px 12px rgba(0, 0, 0, 0.18);
+  transition: all 0.22s ease;
+}
+.droplet-btn-dark:hover {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0.14));
+  transform: translateY(-1px);
+}
+
+.droplet-btn-dark-active {
+  background: linear-gradient(145deg, rgba(217, 155, 76, 0.88), rgba(166, 108, 45, 0.92));
+  border: 1px solid rgba(255, 240, 210, 0.55);
+  box-shadow:
+    inset 0 2px 5px rgba(255, 255, 255, 0.45),
+    0 6px 18px rgba(0, 0, 0, 0.25);
+}
+.droplet-btn-dark-active:hover {
+  filter: brightness(1.06);
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.animate-fade-in {
+  animation: fadeIn 0.28s ease-out forwards;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #F7F1E5;
+}
+::-webkit-scrollbar-thumb {
+  background: #C4A484;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #8C5E3C;
 }
